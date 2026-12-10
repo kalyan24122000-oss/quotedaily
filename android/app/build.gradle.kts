@@ -15,8 +15,8 @@ android {
     versionCode = 1
     versionName = "1.0.0"
 
-    // Default emulator loopback for local dev; override in BuildConfig or in-app server setting for Render
-    buildConfigField("String", "DEFAULT_API_BASE_URL", "\"http://10.0.2.2:8000/\"")
+    // Permanent production Render backend URL
+    buildConfigField("String", "DEFAULT_API_BASE_URL", "\"https://quotedaily.onrender.com/\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

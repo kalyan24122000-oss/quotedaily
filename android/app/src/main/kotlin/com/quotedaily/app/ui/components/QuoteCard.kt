@@ -26,7 +26,6 @@ fun QuoteCard(
   quote: QuotationDto,
   badgeLabel: String? = null,
   onFavoriteClick: () -> Unit,
-  onAccessClick: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -72,37 +71,21 @@ fun QuoteCard(
 
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          IconButton(onClick = {
-            copyQuoteToClipboard(context, quote)
-            onAccessClick?.invoke()
-          }) {
-            Icon(Icons.Default.ContentCopy, contentDescription = "Copy quotation")
-          }
-          IconButton(onClick = {
-            shareQuote(context, quote)
-            onAccessClick?.invoke()
-          }) {
-            Icon(Icons.Default.Share, contentDescription = "Share quotation")
-          }
-          IconButton(onClick = {
-            onFavoriteClick()
-            onAccessClick?.invoke()
-          }) {
-            Icon(
-              imageVector = if (quote.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-              contentDescription = "Favorite quotation",
-              tint = if (quote.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
+        IconButton(onClick = { copyQuoteToClipboard(context, quote) }) {
+          Icon(Icons.Default.ContentCopy, contentDescription = "Copy quotation")
         }
-        if (onAccessClick != null) {
-          TextButton(onClick = onAccessClick) {
-            Text(if (quote.isAccessedToday) "Accessed" else "Log Free Read")
-          }
+        IconButton(onClick = { shareQuote(context, quote) }) {
+          Icon(Icons.Default.Share, contentDescription = "Share quotation")
+        }
+        IconButton(onClick = onFavoriteClick) {
+          Icon(
+            imageVector = if (quote.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            contentDescription = "Favorite quotation",
+            tint = if (quote.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       }
     }

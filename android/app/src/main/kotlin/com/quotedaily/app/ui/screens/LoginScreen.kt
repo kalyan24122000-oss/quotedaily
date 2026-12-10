@@ -18,12 +18,10 @@ import com.quotedaily.app.ui.viewmodel.QuoteDailyUiState
 @Composable
 fun LoginScreen(
   uiState: QuoteDailyUiState,
-  onLogin: (email: String, fullName: String, serverUrl: String) -> Unit,
+  onLogin: (email: String, fullName: String) -> Unit,
 ) {
   var email by remember { mutableStateOf("") }
   var fullName by remember { mutableStateOf("") }
-  var serverUrl by remember(uiState.serverUrl) { mutableStateOf(uiState.serverUrl) }
-  var showServerConfig by remember { mutableStateOf(false) }
   var localError by remember { mutableStateOf<String?>(null) }
 
   Column(
@@ -79,20 +77,6 @@ fun LoginScreen(
           modifier = Modifier.fillMaxWidth(),
         )
 
-        TextButton(onClick = { showServerConfig = !showServerConfig }) {
-          Text(if (showServerConfig) "Hide Backend URL" else "Configure Backend Server URL")
-        }
-
-        if (showServerConfig) {
-          OutlinedTextField(
-            value = serverUrl,
-            onValueChange = { serverUrl = it },
-            label = { Text("Backend Base URL (Render / Local)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-        }
-
         val error = localError ?: uiState.errorMessage
         if (!error.isNullOrBlank()) {
           Text(
@@ -109,11 +93,7 @@ fun LoginScreen(
               localError = "Please enter a valid email address."
               return@Button
             }
-            if (serverUrl.isBlank()) {
-              localError = "Backend URL is required."
-              return@Button
-            }
-            onLogin(trimmed, fullName.trim(), serverUrl.trim())
+            onLogin(trimmed, fullName.trim())
           },
           enabled = !uiState.isLoading,
           modifier = Modifier.fillMaxWidth().height(50.dp),

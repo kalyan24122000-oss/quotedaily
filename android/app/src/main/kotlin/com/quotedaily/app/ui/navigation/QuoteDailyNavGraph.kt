@@ -103,7 +103,6 @@ fun QuoteDailyNavGraph(viewModel: QuoteDailyViewModel) {
           onNavigateRedeemed = { navController.navigate(Screen.Redeemed.route) },
           onNavigateRedeemCode = { navController.navigate(Screen.Redeem.route) },
           onNavigateProfile = { navController.navigate(Screen.Profile.route) },
-          onAccessQuote = viewModel::accessDailyQuote,
           onToggleFavorite = viewModel::toggleFavorite,
         )
       }

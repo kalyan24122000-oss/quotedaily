@@ -1,5 +1,6 @@
 package com.quotedaily.app.data.repository
 
+import com.quotedaily.app.BuildConfig
 import com.quotedaily.app.data.preferences.SessionData
 import com.quotedaily.app.data.preferences.SessionPreferences
 import com.quotedaily.app.data.remote.ApiClientFactory
@@ -37,9 +38,8 @@ class QuoteDailyRepository(
     }
   }
 
-  suspend fun login(email: String, fullName: String, serverUrl: String): Result<EmailLoginResponseDto> = safeCall {
-    prefs.updateApiBaseUrl(serverUrl)
-    val api = clientFactory.getApi(serverUrl)
+  suspend fun login(email: String, fullName: String): Result<EmailLoginResponseDto> = safeCall {
+    val api = clientFactory.getApi(BuildConfig.DEFAULT_API_BASE_URL)
     val res = api.login(EmailLoginRequestDto(email = email.trim(), fullName = fullName.trim()))
     prefs.saveAuth(res.accessToken, res.user.email, res.user.fullName)
     res

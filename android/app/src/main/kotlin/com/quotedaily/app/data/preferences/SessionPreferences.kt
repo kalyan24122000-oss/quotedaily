@@ -29,7 +29,6 @@ class SessionPreferences(private val context: Context) {
     val TOKEN = stringPreferencesKey("auth_token")
     val EMAIL = stringPreferencesKey("user_email")
     val FULL_NAME = stringPreferencesKey("user_full_name")
-    val API_BASE_URL = stringPreferencesKey("api_base_url")
     val DAILY_ENABLED = booleanPreferencesKey("daily_reminder_enabled")
     val ANNOUNCEMENTS_ENABLED = booleanPreferencesKey("announcements_enabled")
     val PREFERRED_TIME_IST = stringPreferencesKey("preferred_time_ist")
@@ -41,7 +40,7 @@ class SessionPreferences(private val context: Context) {
       token = prefs[Keys.TOKEN].orEmpty(),
       email = prefs[Keys.EMAIL].orEmpty(),
       fullName = prefs[Keys.FULL_NAME].orEmpty(),
-      apiBaseUrl = prefs[Keys.API_BASE_URL].orEmpty().ifBlank { BuildConfig.DEFAULT_API_BASE_URL },
+      apiBaseUrl = BuildConfig.DEFAULT_API_BASE_URL,
       dailyReminderEnabled = prefs[Keys.DAILY_ENABLED] ?: true,
       announcementsEnabled = prefs[Keys.ANNOUNCEMENTS_ENABLED] ?: true,
       preferredTimeIst = prefs[Keys.PREFERRED_TIME_IST].orEmpty().ifBlank { "08:00" },
@@ -56,13 +55,6 @@ class SessionPreferences(private val context: Context) {
       prefs[Keys.TOKEN] = token
       prefs[Keys.EMAIL] = email
       prefs[Keys.FULL_NAME] = fullName
-    }
-  }
-
-  suspend fun updateApiBaseUrl(url: String) {
-    val normalized = url.trim().let { if (it.endsWith("/")) it else "$it/" }
-    context.dataStore.edit { prefs ->
-      prefs[Keys.API_BASE_URL] = normalized
     }
   }
 

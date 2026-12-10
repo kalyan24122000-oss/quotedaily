@@ -1,5 +1,6 @@
 package com.quotedaily.app.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -7,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -28,7 +30,6 @@ fun HomeScreen(
   onNavigateRedeemed: () -> Unit,
   onNavigateRedeemCode: () -> Unit,
   onNavigateProfile: () -> Unit,
-  onAccessQuote: (String) -> Unit,
   onToggleFavorite: (QuotationDto) -> Unit,
 ) {
   val daily = uiState.dailyResponse
@@ -94,8 +95,8 @@ fun HomeScreen(
 
     item {
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = onNavigateDaily, modifier = Modifier.weight(1f)) {
-          Text("Daily 5")
+        Button(onClick = onNavigateDaily, modifier = Modifier.weight(1f)) {
+          Text("Open Daily 5")
         }
         FilledTonalButton(onClick = onNavigateRedeemed, modifier = Modifier.weight(1f)) {
           Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -124,11 +125,51 @@ fun HomeScreen(
 
     val quotes = daily?.quotations.orEmpty()
     itemsIndexed(quotes, key = { _, q -> q.id }) { index, quote ->
-      QuoteCard(
-        quote = quote,
-        badgeLabel = "Daily #${index + 1}",
-        onFavoriteClick = { onToggleFavorite(quote) },
-        onAccessClick = { onAccessQuote(quote.id) },
+      if (quote.isAccessedToday) {
+        QuoteCard(
+          quote = quote,
+          badgeLabel = "Daily #${index + 1} · Read",
+          onFavoriteClick = { onToggleFavorite(quote) },
+        )
+      } else {
+        SealedDailyPreviewCard(
+          index = index + 1,
+          category = quote.category,
+          onClick = onNavigateDaily,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SealedDailyPreviewCard(
+  index: Int,
+  category: String,
+  onClick: () -> Unit,
+) {
+  Card(
+    modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Daily Quote #$index · $category", style = MaterialTheme.typography.titleMedium)
+        Text(
+          "Tap to open Daily 5 and swipe to read (counts 1 free read)",
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      }
+      Icon(
+        imageVector = Icons.Default.LockOpen,
+        contentDescription = "Open in Daily 5",
+        tint = MaterialTheme.colorScheme.primary,
       )
     }
   }

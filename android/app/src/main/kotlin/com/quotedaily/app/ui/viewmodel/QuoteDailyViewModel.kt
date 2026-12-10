@@ -38,6 +38,7 @@ class QuoteDailyViewModel(
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(QuoteDailyUiState())
   val uiState: StateFlow<QuoteDailyUiState> = _uiState.asStateFlow()
+  private val inFlightAccessIds = mutableSetOf<String>()
 
   init {
     viewModelScope.launch {
@@ -60,10 +61,10 @@ class QuoteDailyViewModel(
     _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
   }
 
-  fun login(email: String, fullName: String, serverUrl: String) {
+  fun login(email: String, fullName: String) {
     viewModelScope.launch {
       _uiState.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
-      repo.login(email, fullName, serverUrl).fold(
+      repo.login(email, fullName).fold(
         onSuccess = { res ->
           _uiState.update {
             it.copy(
@@ -132,33 +133,40 @@ class QuoteDailyViewModel(
   }
 
   fun accessDailyQuote(quotationId: String) {
+    val alreadyAccessed = _uiState.value.dailyResponse?.quotations
+      ?.firstOrNull { it.id == quotationId }?.isAccessedToday == true
+    if (alreadyAccessed || !inFlightAccessIds.add(quotationId)) return
+
     viewModelScope.launch {
-      repo.accessDailyQuote(quotationId).fold(
-        onSuccess = { res ->
-          _uiState.update { state ->
-            val updatedQuotes = state.dailyResponse?.quotations?.map {
-              if (it.id == quotationId) it.copy(isAccessedToday = true) else it
-            }.orEmpty()
-            state.copy(
-              dailyResponse = state.dailyResponse?.copy(
-                dailyUsed = res.dailyUsed,
-                dailyRemaining = res.dailyRemaining,
-                redeemedBalance = res.redeemedBalance,
-                quotations = updatedQuotes,
-              ),
-              user = state.user?.copy(
-                dailyUsed = res.dailyUsed,
-                dailyRemaining = res.dailyRemaining,
-                redeemedBalance = res.redeemedBalance,
-              ),
-              statusMessage = if (res.newlyCounted) "Daily access recorded (${res.dailyRemaining} free remaining today)" else null,
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update { it.copy(errorMessage = err.message) }
-        },
-      )
+      try {
+        repo.accessDailyQuote(quotationId).fold(
+          onSuccess = { res ->
+            _uiState.update { state ->
+              val updatedQuotes = state.dailyResponse?.quotations?.map {
+                if (it.id == quotationId) it.copy(isAccessedToday = true) else it
+              }.orEmpty()
+              state.copy(
+                dailyResponse = state.dailyResponse?.copy(
+                  dailyUsed = res.dailyUsed,
+                  dailyRemaining = res.dailyRemaining,
+                  redeemedBalance = res.redeemedBalance,
+                  quotations = updatedQuotes,
+                ),
+                user = state.user?.copy(
+                  dailyUsed = res.dailyUsed,
+                  dailyRemaining = res.dailyRemaining,
+                  redeemedBalance = res.redeemedBalance,
+                ),
+              )
+            }
+          },
+          onFailure = { err ->
+            _uiState.update { it.copy(errorMessage = err.message) }
+          },
+        )
+      } finally {
+        inFlightAccessIds.remove(quotationId)
+      }
     }
   }
 
