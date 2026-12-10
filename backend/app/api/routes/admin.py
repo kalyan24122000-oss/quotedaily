@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_admin, get_daily_quote_generator
+from app.api.deps import get_brevo_email_client, get_current_admin, get_daily_quote_generator
 from app.core.config import today_ist
 from app.core.security import (
     decrypt_license_code,
@@ -47,9 +47,19 @@ from app.schemas.schemas import (
     AdminGenerateLicensesRequest,
     AdminRedeemRequestActionRequest,
     AdminRegenerateBatchRequest,
+    AdminSendLicenseEmailRequest,
+    AdminTestEmailRequest,
     AdminUpdateSettingsRequest,
 )
 from app.services.audit_service import record_admin_audit
+from app.services.email_service import (
+    BrevoEmailClient,
+    BrevoEmailError,
+    mask_api_key,
+    render_license_email_html,
+    render_license_email_subject,
+    resolve_brevo_config,
+)
 from app.services.gemini_service import DailyQuoteGenerator
 from app.services.notification_service import send_push_notification
 from app.services.quota_service import admin_adjust_credits, get_or_create_daily_usage, get_or_create_redeemed_balance
@@ -829,6 +839,65 @@ def admin_export_licenses_csv(
     )
 
 
+@router.post("/api/admin/licenses/{license_id}/send-email")
+def admin_send_license_email(
+    license_id: str,
+    body: AdminSendLicenseEmailRequest,
+    admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+    email_client: BrevoEmailClient = Depends(get_brevo_email_client),
+):
+    """Send an active license code directly via Brevo transactional email."""
+    lic = db.get(License, license_id)
+    if not lic:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="License not found.")
+    if lic.status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Only active unused licenses can be emailed (current status: {lic.status}).",
+        )
+    raw_code = decrypt_license_code(lic.code_encrypted)
+    if not raw_code:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="License plaintext code unavailable.")
+
+    recipient_email = str(body.email).strip().lower()
+    recipient_name = body.full_name.strip() or recipient_email.split("@")[0]
+
+    try:
+        result = email_client.send_license_email(
+            db=db,
+            recipient_email=recipient_email,
+            recipient_name=recipient_name,
+            license_code=raw_code,
+            credits_amount=lic.credits_amount,
+            admin_notes=body.admin_notes,
+        )
+    except BrevoEmailError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    record_admin_audit(
+        db=db,
+        admin=admin,
+        action="send_license_email",
+        target_type="license",
+        target_id=lic.id,
+        details={
+            "email": recipient_email,
+            "code_masked": lic.code_masked,
+            "message_id": result.message_id,
+        },
+    )
+    db.commit()
+    return {
+        "status": "sent",
+        "license_id": lic.id,
+        "recipient_email": recipient_email,
+        "message_id": result.message_id,
+        "subject": result.subject,
+        "html_preview": result.html_content,
+    }
+
+
 # ---------------------------------------------------------------------------
 # F. Redeem Request Management
 # ---------------------------------------------------------------------------
@@ -872,6 +941,10 @@ def admin_list_redeem_requests(
                 "generated_license_id": r.generated_license_id,
                 "generated_license_masked": lic.code_masked if lic else None,
                 "generated_license_code": decrypt_license_code(lic.code_encrypted) if lic else None,
+                "email_status": r.email_status or "not_sent",
+                "email_message_id": r.email_message_id,
+                "email_sent_at": r.email_sent_at,
+                "email_error": r.email_error,
                 "created_at": r.created_at,
                 "updated_at": r.updated_at,
                 "fulfilled_at": r.fulfilled_at,
@@ -880,12 +953,51 @@ def admin_list_redeem_requests(
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
+@router.get("/api/admin/redeem-requests/{request_id}/email-preview")
+def admin_preview_redeem_request_email(
+    request_id: str,
+    admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """Render the styled HTML email preview for a redeem request."""
+    req = db.get(RedeemRequest, request_id)
+    if not req:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Redeem request not found.")
+
+    lic = db.get(License, req.generated_license_id) if req.generated_license_id else None
+    code = decrypt_license_code(lic.code_encrypted) if lic else None
+    if not code:
+        code = f"QD-PREVIEW-{req.requested_quantity:04d}-XXXX"
+    credits = lic.credits_amount if lic else req.requested_quantity
+    cfg = resolve_brevo_config(db)
+
+    return {
+        "request_id": req.id,
+        "recipient_email": req.email,
+        "recipient_name": req.full_name,
+        "credits_amount": credits,
+        "license_code": code,
+        "is_placeholder_code": lic is None,
+        "subject": render_license_email_subject(credits),
+        "html_content": render_license_email_html(
+            recipient_name=req.full_name,
+            recipient_email=req.email,
+            license_code=code,
+            credits_amount=credits,
+            request_id=req.id,
+            admin_notes=req.admin_notes,
+            sender_name=cfg.sender_name,
+        ),
+    }
+
+
 @router.post("/api/admin/redeem-requests/{request_id}/action")
 def admin_action_redeem_request(
     request_id: str,
     body: AdminRedeemRequestActionRequest,
     admin: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
+    email_client: BrevoEmailClient = Depends(get_brevo_email_client),
 ):
     req = db.get(RedeemRequest, request_id)
     if not req:
@@ -894,6 +1006,12 @@ def admin_action_redeem_request(
     now = datetime.now(timezone.utc)
     generated_code: str | None = None
     generated_masked: str | None = None
+    credits_for_email = req.requested_quantity
+    email_subject: str | None = None
+    email_html_preview: str | None = None
+
+    if body.admin_notes.strip():
+        req.admin_notes = body.admin_notes.strip()
 
     if body.action == "approve":
         req.status = "approved"
@@ -905,6 +1023,7 @@ def admin_action_redeem_request(
             if existing_lic:
                 generated_code = decrypt_license_code(existing_lic.code_encrypted)
                 generated_masked = existing_lic.code_masked
+                credits_for_email = existing_lic.credits_amount
         else:
             qty = body.credits_amount or req.requested_quantity
             lic, raw_code = _create_single_license(
@@ -918,6 +1037,88 @@ def admin_action_redeem_request(
                 req.status = "approved"
             generated_code = raw_code
             generated_masked = lic.code_masked
+            credits_for_email = lic.credits_amount
+
+        if body.send_email and generated_code:
+            try:
+                send_res = email_client.send_license_email(
+                    db=db,
+                    recipient_email=req.email,
+                    recipient_name=req.full_name,
+                    license_code=generated_code,
+                    credits_amount=credits_for_email,
+                    request_id=req.id,
+                    admin_notes=req.admin_notes,
+                )
+                req.email_status = "sent"
+                req.email_message_id = send_res.message_id
+                req.email_sent_at = now
+                req.email_error = None
+                req.status = "fulfilled"
+                req.fulfilled_at = now
+                email_subject = send_res.subject
+                email_html_preview = send_res.html_content
+            except BrevoEmailError as exc:
+                req.email_status = "failed"
+                req.email_error = str(exc)
+    elif body.action == "send_email":
+        if not req.generated_license_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Generate a license code before sending an email.",
+            )
+        existing_lic = db.get(License, req.generated_license_id)
+        if not existing_lic:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Linked license not found.")
+        if existing_lic.status == "revoked":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot email a revoked license code.",
+            )
+        generated_code = decrypt_license_code(existing_lic.code_encrypted)
+        generated_masked = existing_lic.code_masked
+        credits_for_email = existing_lic.credits_amount
+        if not generated_code:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Plaintext license code unavailable for email delivery.",
+            )
+
+        try:
+            send_res = email_client.send_license_email(
+                db=db,
+                recipient_email=req.email,
+                recipient_name=req.full_name,
+                license_code=generated_code,
+                credits_amount=credits_for_email,
+                request_id=req.id,
+                admin_notes=req.admin_notes,
+            )
+        except BrevoEmailError as exc:
+            req.email_status = "failed"
+            req.email_error = str(exc)
+            req.reviewed_by_admin_id = admin.id
+            req.reviewed_at = now
+            record_admin_audit(
+                db=db,
+                admin=admin,
+                action="redeem_request_email_failed",
+                target_type="redeem_request",
+                target_id=req.id,
+                details={"email": req.email, "error": str(exc)},
+            )
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+        req.email_status = "sent"
+        req.email_message_id = send_res.message_id
+        req.email_sent_at = now
+        req.email_error = None
+        if req.status in ("pending", "approved"):
+            req.status = "fulfilled"
+            req.fulfilled_at = now
+        email_subject = send_res.subject
+        email_html_preview = send_res.html_content
     elif body.action == "fulfill":
         req.status = "fulfilled"
         req.fulfilled_at = now
@@ -927,8 +1128,6 @@ def admin_action_redeem_request(
                 generated_code = decrypt_license_code(existing_lic.code_encrypted)
                 generated_masked = existing_lic.code_masked
 
-    if body.admin_notes.strip():
-        req.admin_notes = body.admin_notes.strip()
     req.reviewed_by_admin_id = admin.id
     req.reviewed_at = now
 
@@ -938,7 +1137,13 @@ def admin_action_redeem_request(
         action=f"redeem_request_{body.action}",
         target_type="redeem_request",
         target_id=req.id,
-        details={"email": req.email, "status": req.status, "license_id": req.generated_license_id},
+        details={
+            "email": req.email,
+            "status": req.status,
+            "license_id": req.generated_license_id,
+            "email_status": req.email_status,
+            "email_message_id": req.email_message_id,
+        },
     )
     db.commit()
     db.refresh(req)
@@ -952,6 +1157,12 @@ def admin_action_redeem_request(
         "email": req.email,
         "full_name": req.full_name,
         "requested_quantity": req.requested_quantity,
+        "email_status": req.email_status or "not_sent",
+        "email_message_id": req.email_message_id,
+        "email_sent_at": req.email_sent_at,
+        "email_error": req.email_error,
+        "email_subject": email_subject,
+        "email_html_preview": email_html_preview,
     }
 
 
@@ -1026,7 +1237,14 @@ def get_application_settings(
     db: Session = Depends(get_db),
 ):
     rows = db.execute(select(ApplicationSetting)).scalars().all()
-    return {r.key: {"value": r.value, "description": r.description, "updated_at": r.updated_at} for r in rows}
+    return {
+        r.key: {
+            "value": mask_api_key(r.value) if r.key == "brevo_api_key" else r.value,
+            "description": r.description,
+            "updated_at": r.updated_at,
+        }
+        for r in rows
+    }
 
 
 @router.put("/api/settings")
@@ -1046,6 +1264,14 @@ def update_application_settings(
         )
     if body.daily_free_quota is not None:
         updates["daily_free_quota"] = str(body.daily_free_quota)
+    if body.brevo_api_key is not None:
+        cleaned_key = body.brevo_api_key.strip()
+        if cleaned_key and "••••" not in cleaned_key:
+            updates["brevo_api_key"] = cleaned_key
+    if body.brevo_sender_email is not None:
+        updates["brevo_sender_email"] = str(body.brevo_sender_email).strip().lower()
+    if body.brevo_sender_name is not None:
+        updates["brevo_sender_name"] = body.brevo_sender_name.strip() or "QuoteDaily"
 
     for k, v in updates.items():
         row = db.get(ApplicationSetting, k)
@@ -1054,15 +1280,71 @@ def update_application_settings(
         else:
             db.add(ApplicationSetting(key=k, value=v))
 
+    audit_details = {
+        k: ("***updated***" if k == "brevo_api_key" else v) for k, v in updates.items()
+    }
     record_admin_audit(
         db=db,
         admin=admin,
         action="update_settings",
         target_type="application_settings",
-        details=updates,
+        details=audit_details,
     )
     db.commit()
-    return {"status": "ok", "updated": updates}
+    return {"status": "ok", "updated": audit_details}
+
+
+@router.get("/api/admin/email/status")
+def admin_brevo_email_status(
+    admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    cfg = resolve_brevo_config(db)
+    return {
+        "configured": cfg.is_configured,
+        "source": cfg.source,
+        "sender_email": cfg.sender_email,
+        "sender_name": cfg.sender_name,
+        "api_key_masked": mask_api_key(cfg.api_key),
+    }
+
+
+@router.post("/api/admin/email/test")
+def admin_send_test_brevo_email(
+    body: AdminTestEmailRequest,
+    admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+    email_client: BrevoEmailClient = Depends(get_brevo_email_client),
+):
+    recipient_email = str(body.recipient_email).strip().lower()
+    recipient_name = body.recipient_name.strip() or "QuoteDaily Admin"
+    try:
+        res = email_client.send_license_email(
+            db=db,
+            recipient_email=recipient_email,
+            recipient_name=recipient_name,
+            license_code="QD-TEST-0250-DEMO",
+            credits_amount=250,
+            admin_notes="This is a live Brevo HTML template test email from your QuoteDaily Admin Dashboard.",
+        )
+    except BrevoEmailError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    record_admin_audit(
+        db=db,
+        admin=admin,
+        action="send_test_brevo_email",
+        target_type="email",
+        details={"recipient_email": recipient_email, "message_id": res.message_id},
+    )
+    db.commit()
+    return {
+        "status": "sent",
+        "recipient_email": recipient_email,
+        "message_id": res.message_id,
+        "subject": res.subject,
+        "html_preview": res.html_content,
+    }
 
 
 @router.get("/api/admin/audit-logs")

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.security import decode_access_token
 from app.db.models import Admin, User
 from app.db.session import get_db
+from app.services.email_service import BrevoEmailClient
 from app.services.gemini_service import DailyQuoteGenerator, RedeemedQuoteGenerator
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -59,3 +60,8 @@ def get_daily_quote_generator() -> DailyQuoteGenerator:
 def get_redeemed_quote_generator() -> RedeemedQuoteGenerator:
     """Dependency factory so tests can cleanly override Gemini client."""
     return RedeemedQuoteGenerator()
+
+
+def get_brevo_email_client() -> BrevoEmailClient:
+    """Dependency factory so tests can cleanly override Brevo email client."""
+    return BrevoEmailClient()

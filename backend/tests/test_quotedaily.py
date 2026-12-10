@@ -11,18 +11,22 @@ os.environ["DATABASE_URL"] = "sqlite:///./test_quotedaily.db"
 os.environ["JWT_SECRET_KEY"] = "test-secret-key-at-least-32-bytes-long"
 os.environ["ADMIN_EMAIL"] = "admin@quotedaily.app"
 
+import json
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from app.api.deps import get_daily_quote_generator, get_redeemed_quote_generator
+from app.api.deps import get_brevo_email_client, get_daily_quote_generator, get_redeemed_quote_generator
 from app.core.config import Settings, today_ist
 from app.core.security import hash_password
 from app.db.bootstrap import seed_initial_data
 from app.db.models import Admin, DailyQuoteBatch, GenerationLog, NotificationHistory, Quotation
 from app.db.session import Base, get_db
 from app.main import app
+from app.services.email_service import BrevoEmailClient
 from app.services.gemini_service import (
     DailyBatchPayload,
     DailyQuoteGenerator,
@@ -325,3 +329,154 @@ def test_notifications_do_not_call_gemini(test_env):
     with SessionLocal() as db:
         logs = db.execute(select(NotificationHistory)).scalars().all()
         assert len(logs) == 1
+
+
+def test_brevo_license_email_integration_and_html_design(test_env):
+    """Test 16: Brevo API v3 email integration, HTML template, masking, preview, and fallback handling."""
+    client, _fake_gemini, _SessionLocal, settings = test_env
+    u_login = _login_user(client, "creditbuyer@example.com", "Alex <Buyer>")
+    u_headers = {"Authorization": f"Bearer {u_login['access_token']}"}
+    admin_token = _login_admin(client)
+    a_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    captured_requests: list[dict] = []
+    should_fail_brevo = False
+
+    def mock_brevo_handler(request: httpx.Request) -> httpx.Response:
+        captured_requests.append(
+            {
+                "url": str(request.url),
+                "api_key": request.headers.get("api-key"),
+                "body": json.loads(request.content.decode("utf-8")),
+            }
+        )
+        if should_fail_brevo:
+            return httpx.Response(401, json={"message": "Invalid API key"})
+        return httpx.Response(201, json={"messageId": "<brevo-msg-001@smtp-relay.mailin.fr>"})
+
+    app.dependency_overrides[get_brevo_email_client] = lambda: BrevoEmailClient(
+        settings=settings,
+        transport=httpx.MockTransport(mock_brevo_handler),
+    )
+
+    # 1. User requests 250 more credits
+    req_res = client.post(
+        "/api/redeem-requests",
+        headers=u_headers,
+        json={"full_name": "Alex <Buyer>", "email": "creditbuyer@example.com", "requested_quantity": 250},
+    )
+    assert req_res.status_code == 200
+    req_id = req_res.json()["id"]
+
+    # 2. If Brevo isn't configured yet, generate_license + send_email still preserves the license safely
+    gen_no_cfg = client.post(
+        f"/api/admin/redeem-requests/{req_id}/action",
+        headers=a_headers,
+        json={"action": "generate_license", "send_email": True},
+    )
+    assert gen_no_cfg.status_code == 200
+    gen_data = gen_no_cfg.json()
+    assert gen_data["generated_license_code"]
+    assert gen_data["status"] == "approved"
+    assert gen_data["email_status"] == "failed"
+    assert "Brevo" in gen_data["email_error"]
+    code = gen_data["generated_license_code"]
+
+    # 3. Configure Brevo credentials via Admin Settings API (key must be masked on read)
+    put_cfg = client.put(
+        "/api/settings",
+        headers=a_headers,
+        json={
+            "brevo_api_key": "xkeysib-test-secret-1234567890",
+            "brevo_sender_email": "credits@quotedaily.app",
+            "brevo_sender_name": "QuoteDaily Team",
+        },
+    )
+    assert put_cfg.status_code == 200
+    assert put_cfg.json()["updated"]["brevo_api_key"] == "***updated***"
+
+    all_settings = client.get("/api/settings", headers=a_headers).json()
+    assert "1234567890" not in all_settings["brevo_api_key"]["value"]
+    assert "••••" in all_settings["brevo_api_key"]["value"]
+
+    status_res = client.get("/api/admin/email/status", headers=a_headers).json()
+    assert status_res["configured"] is True
+    assert status_res["source"] == "settings"
+    assert status_res["sender_email"] == "credits@quotedaily.app"
+
+    # 4. Preview beautiful HTML email before/after sending
+    preview = client.get(f"/api/admin/redeem-requests/{req_id}/email-preview", headers=a_headers).json()
+    assert code in preview["html_content"]
+    assert "250" in preview["html_content"]
+    assert "Alex &lt;Buyer&gt;" in preview["html_content"]
+    assert "<html" in preview["html_content"].lower()
+
+    # 5. Send email via Brevo for the generated license
+    send_res = client.post(
+        f"/api/admin/redeem-requests/{req_id}/action",
+        headers=a_headers,
+        json={"action": "send_email", "admin_notes": "Enjoy your permanent credits!"},
+    )
+    assert send_res.status_code == 200
+    send_json = send_res.json()
+    assert send_json["status"] == "fulfilled"
+    assert send_json["email_status"] == "sent"
+    assert send_json["email_message_id"] == "<brevo-msg-001@smtp-relay.mailin.fr>"
+
+    assert len(captured_requests) == 1
+    sent_req = captured_requests[0]
+    assert sent_req["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert sent_req["api_key"] == "xkeysib-test-secret-1234567890"
+    assert sent_req["body"]["sender"] == {"name": "QuoteDaily Team", "email": "credits@quotedaily.app"}
+    assert sent_req["body"]["to"] == [{"email": "creditbuyer@example.com", "name": "Alex <Buyer>"}]
+    assert code in sent_req["body"]["htmlContent"]
+    assert "Enjoy your permanent credits!" in sent_req["body"]["htmlContent"]
+
+    # 6. One-click Generate & Email on a second request automatically sends and fulfills
+    req2_res = client.post(
+        "/api/redeem-requests",
+        headers=u_headers,
+        json={"full_name": "Alex Buyer", "email": "creditbuyer@example.com", "requested_quantity": 500},
+    )
+    req2_id = req2_res.json()["id"]
+    auto_res = client.post(
+        f"/api/admin/redeem-requests/{req2_id}/action",
+        headers=a_headers,
+        json={"action": "generate_license", "send_email": True},
+    )
+    assert auto_res.status_code == 200
+    assert auto_res.json()["status"] == "fulfilled"
+    assert auto_res.json()["email_status"] == "sent"
+    assert len(captured_requests) == 2
+
+    # 7. Test email endpoint & direct license email endpoint
+    test_email_res = client.post(
+        "/api/admin/email/test",
+        headers=a_headers,
+        json={"recipient_email": "admin@quotedaily.app", "recipient_name": "Admin"},
+    )
+    assert test_email_res.status_code == 200
+    assert test_email_res.json()["status"] == "sent"
+    assert "QD-TEST-0250-DEMO" in test_email_res.json()["html_preview"]
+
+    direct_lic = client.post(
+        "/api/admin/licenses/generate",
+        headers=a_headers,
+        json={"credits_amount": 100, "count": 1, "prefix": "QD"},
+    ).json()["licenses"][0]
+    direct_email_res = client.post(
+        f"/api/admin/licenses/{direct_lic['id']}/send-email",
+        headers=a_headers,
+        json={"email": "vip@example.com", "full_name": "VIP User"},
+    )
+    assert direct_email_res.status_code == 200
+    assert direct_email_res.json()["status"] == "sent"
+
+    # 8. Brevo API error returns 502 on explicit send_email
+    should_fail_brevo = True
+    fail_res = client.post(
+        f"/api/admin/redeem-requests/{req2_id}/action",
+        headers=a_headers,
+        json={"action": "send_email"},
+    )
+    assert fail_res.status_code == 502

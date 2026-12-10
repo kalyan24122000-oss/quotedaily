@@ -15,6 +15,7 @@ from app.api.routes import admin, auth, daily_quotes, favorites, licenses, notif
 from app.core.config import get_settings, now_ist
 from app.db.bootstrap import seed_initial_data
 from app.db.session import Base, SessionLocal, engine
+from app.services.email_service import resolve_brevo_config
 
 
 @asynccontextmanager
@@ -56,9 +57,11 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["Health"])
     def health_check():
         db_ok = True
+        brevo_ok = False
         try:
             with SessionLocal() as db:
                 db.execute(text("SELECT 1"))
+                brevo_ok = resolve_brevo_config(db, settings).is_configured
         except Exception:
             db_ok = False
         return {
@@ -68,6 +71,7 @@ def create_app() -> FastAPI:
             "timezone": settings.app_timezone,
             "server_time_ist": now_ist(settings).isoformat(),
             "gemini_configured": bool(settings.gemini_api_key and not settings.gemini_api_key.startswith("your-")),
+            "brevo_configured": brevo_ok,
         }
 
     # Mount the Web Admin Dashboard static files cleanly when present

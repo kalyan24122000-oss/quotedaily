@@ -232,9 +232,21 @@ class AdminGenerateLicensesRequest(BaseModel):
 
 
 class AdminRedeemRequestActionRequest(BaseModel):
-    action: Literal["approve", "reject", "generate_license", "fulfill"]
+    action: Literal["approve", "reject", "generate_license", "send_email", "fulfill"]
     admin_notes: str = Field(default="", max_length=500)
     credits_amount: int | None = Field(default=None, ge=1, le=1000000)
+    send_email: bool = False
+
+
+class AdminSendLicenseEmailRequest(BaseModel):
+    email: EmailStr
+    full_name: str = Field(default="", max_length=120)
+    admin_notes: str = Field(default="", max_length=500)
+
+
+class AdminTestEmailRequest(BaseModel):
+    recipient_email: EmailStr
+    recipient_name: str = Field(default="Test Recipient", max_length=120)
 
 
 class AdminAnnouncementRequest(BaseModel):
@@ -249,3 +261,6 @@ class AdminUpdateSettingsRequest(BaseModel):
     daily_notifications_enabled: bool | None = None
     require_admin_approval_before_publish: bool | None = None
     daily_free_quota: int | None = Field(default=None, ge=1, le=50)
+    brevo_api_key: str | None = Field(default=None, max_length=255)
+    brevo_sender_email: EmailStr | Literal[""] | None = None
+    brevo_sender_name: str | None = Field(default=None, max_length=120)

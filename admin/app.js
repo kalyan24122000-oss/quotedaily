@@ -79,10 +79,11 @@ function updateIstClock() {
   } catch {}
 }
 
-function openModal(title, bodyHtml, footerHtml = "") {
+function openModal(title, bodyHtml, footerHtml = "", { wide = false } = {}) {
   qs("modal-title").textContent = title;
   qs("modal-body").innerHTML = bodyHtml;
   qs("modal-footer").innerHTML = footerHtml;
+  document.querySelector(".modal-card")?.classList.toggle("modal-wide", Boolean(wide));
   qs("modal-backdrop").classList.remove("hidden");
 }
 
@@ -398,7 +399,10 @@ async function loadLicenses() {
         <td>${escapeHtml(l.redeemed_by_email || "-")}</td>
         <td><span class="badge badge-blue">Never</span></td>
         <td>
-          ${l.status === "active" ? `<button class="btn btn-danger btn-sm" onclick="revokeLicense('${l.id}')">Revoke</button>` : "-"}
+          <div class="btn-row">
+            ${l.status === "active" ? `<button class="btn btn-outline btn-sm" onclick="openSendLicenseEmailModal('${l.id}', '${escapeHtml(l.code_masked)}', ${l.credits_amount})">Email</button>` : ""}
+            ${l.status === "active" ? `<button class="btn btn-danger btn-sm" onclick="revokeLicense('${l.id}')">Revoke</button>` : "-"}
+          </div>
         </td>
       </tr>`
     )
@@ -409,6 +413,44 @@ async function loadLicenses() {
   });
 }
 
+window.openSendLicenseEmailModal = (licenseId, codeMasked, creditsAmount) => {
+  openModal(
+    `Email License ${codeMasked} (${creditsAmount} Credits)`,
+    `<form id="send-lic-email-form" class="stack">
+      <label class="field"><span>Recipient Email</span><input id="sle-email" type="email" required placeholder="user@example.com" /></label>
+      <label class="field"><span>Recipient Name</span><input id="sle-name" placeholder="Optional customer name" /></label>
+      <label class="field"><span>Admin Note (optional)</span><textarea id="sle-notes" rows="2" placeholder="Included inside the styled HTML email..."></textarea></label>
+      <button type="submit" class="btn btn-primary">Send Beautiful HTML Email via Brevo</button>
+    </form>`
+  );
+  qs("send-lic-email-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch(`/api/admin/licenses/${licenseId}/send-email`, {
+        method: "POST",
+        body: JSON.stringify({
+          email: qs("sle-email").value.trim(),
+          full_name: qs("sle-name").value.trim(),
+          admin_notes: qs("sle-notes").value.trim(),
+        }),
+      });
+      showToast(`Email sent via Brevo to ${res.recipient_email}`);
+      openModal(
+        "Email Delivered via Brevo",
+        `<div class="stack">
+          <div class="alert alert-success">Sent <strong>${escapeHtml(res.subject)}</strong> to <strong>${escapeHtml(res.recipient_email)}</strong> (Message ID: <code>${escapeHtml(res.message_id)}</code>)</div>
+          <iframe id="email-preview-iframe" class="email-preview-frame" sandbox=""></iframe>
+        </div>`,
+        `<button class="btn btn-outline" onclick="closeModal()">Close</button>`,
+        { wide: true }
+      );
+      qs("email-preview-iframe").srcdoc = res.html_preview || "";
+    } catch (err) {
+      showToast(`Brevo error: ${err.message}`);
+    }
+  };
+};
+
 window.revokeLicense = async (licenseId) => {
   if (!confirm("Revoke this unused license code?")) return;
   await apiFetch(`/api/admin/licenses/${licenseId}/revoke`, { method: "POST" });
@@ -416,12 +458,41 @@ window.revokeLicense = async (licenseId) => {
   loadLicenses();
 };
 
+function renderEmailDeliveryCell(r) {
+  const st = String(r.email_status || "not_sent").toLowerCase();
+  if (st === "sent") {
+    return `${statusBadge("sent")}<div class="muted" style="font-size:0.76rem;margin-top:4px;">${fmtDate(r.email_sent_at)}</div>`;
+  }
+  if (st === "failed") {
+    const errText = r.email_error ? String(r.email_error) : "Delivery failed";
+    return `${statusBadge("failed")}<div class="muted" style="font-size:0.76rem;margin-top:4px;max-width:180px;" title="${escapeHtml(errText)}">${escapeHtml(errText.slice(0, 55))}${errText.length > 55 ? "..." : ""}</div>`;
+  }
+  return `<span class="muted">Not sent</span>`;
+}
+
 async function loadRedeemRequests() {
   const statusFilter = encodeURIComponent(qs("req-status-filter").value);
   const search = encodeURIComponent(qs("req-search").value.trim());
-  const d = await apiFetch(
-    `/api/admin/redeem-requests?status_filter=${statusFilter}&search=${search}&page=${state.pages.requests}&page_size=20`
-  );
+  const [d, brevoStatus] = await Promise.all([
+    apiFetch(`/api/admin/redeem-requests?status_filter=${statusFilter}&search=${search}&page=${state.pages.requests}&page_size=20`),
+    apiFetch("/api/admin/email/status"),
+  ]);
+
+  const banner = qs("brevo-requests-banner");
+  banner.classList.remove("hidden", "brevo-banner-warn");
+  if (brevoStatus.configured) {
+    banner.innerHTML = `
+      <div><strong>Brevo Email Connected</strong> &mdash; Sending styled HTML license emails as <code>${escapeHtml(brevoStatus.sender_name)} &lt;${escapeHtml(brevoStatus.sender_email)}&gt;</code> (${escapeHtml(brevoStatus.source)}).</div>
+      <button class="btn btn-outline btn-sm" onclick="loadSection('notifications')">Brevo Settings</button>
+    `;
+  } else {
+    banner.classList.add("brevo-banner-warn");
+    banner.innerHTML = `
+      <div><strong>Brevo Email Not Configured</strong> &mdash; Add your Brevo API key and verified sender email to automatically deliver license codes.</div>
+      <button class="btn btn-primary btn-sm" onclick="loadSection('notifications')">Configure Brevo</button>
+    `;
+  }
+
   qs("requests-tbody").innerHTML = d.items
     .map(
       (r) => `
@@ -432,10 +503,13 @@ async function loadRedeemRequests() {
         <td>${fmtDate(r.created_at)}</td>
         <td>${statusBadge(r.status)}</td>
         <td>${r.generated_license_code ? `<code>${escapeHtml(r.generated_license_code)}</code>` : escapeHtml(r.generated_license_masked || "-")}</td>
+        <td>${renderEmailDeliveryCell(r)}</td>
         <td>
           <div class="btn-row">
             ${r.status === "pending" ? `<button class="btn btn-outline btn-sm" onclick="actRequest('${r.id}', 'approve')">Approve</button>` : ""}
-            ${r.status === "pending" || r.status === "approved" ? `<button class="btn btn-primary btn-sm" onclick="actRequest('${r.id}', 'generate_license')">Generate License</button>` : ""}
+            ${!r.generated_license_id && r.status !== "rejected" ? `<button class="btn btn-primary btn-sm" onclick="actRequest('${r.id}', 'generate_license', true)">Generate &amp; Email</button>` : ""}
+            ${r.generated_license_id ? `<button class="btn btn-primary btn-sm" onclick="actRequest('${r.id}', 'send_email')">${r.email_status === "sent" ? "Resend Email" : "Send Email"}</button>` : ""}
+            <button class="btn btn-outline btn-sm" onclick="previewRequestEmail('${r.id}')">Preview HTML</button>
             ${r.status !== "fulfilled" && r.status !== "rejected" ? `<button class="btn btn-success btn-sm" onclick="actRequest('${r.id}', 'fulfill')">Mark Fulfilled</button>` : ""}
             ${r.status === "pending" ? `<button class="btn btn-danger btn-sm" onclick="actRequest('${r.id}', 'reject')">Reject</button>` : ""}
           </div>
@@ -449,35 +523,107 @@ async function loadRedeemRequests() {
   });
 }
 
-window.actRequest = async (reqId, action) => {
-  const d = await apiFetch(`/api/admin/redeem-requests/${reqId}/action`, {
-    method: "POST",
-    body: JSON.stringify({ action }),
-  });
-  showToast(`Request updated: ${d.status}`);
-  if (d.generated_license_code) {
+window.previewRequestEmail = async (reqId) => {
+  try {
+    const p = await apiFetch(`/api/admin/redeem-requests/${reqId}/email-preview`);
     openModal(
-      "Generated License for Manual Gmail Delivery",
+      `HTML Email Preview — ${p.recipient_email}`,
       `<div class="stack">
-        <p>Send this permanent license code manually via Gmail to <strong>${escapeHtml(d.email)}</strong> (${escapeHtml(d.full_name)}, ${d.requested_quantity} credits):</p>
-        <div class="code-box">${escapeHtml(d.generated_license_code)}</div>
-        <p class="muted">Subject suggestion: Your QuoteDaily License Code (${d.requested_quantity} Permanent Quotations)</p>
+        <div class="muted"><strong>Subject:</strong> ${escapeHtml(p.subject)}</div>
+        ${p.is_placeholder_code ? `<div class="alert alert-danger">Preview uses a placeholder code until you click <strong>Generate &amp; Email</strong>.</div>` : ""}
+        <iframe id="email-preview-iframe" class="email-preview-frame" sandbox=""></iframe>
       </div>`,
-      `<button class="btn btn-primary" onclick="navigator.clipboard?.writeText('${escapeHtml(d.generated_license_code)}'); showToast('Code copied!')">Copy Code</button>`
+      `${!p.is_placeholder_code ? `<button class="btn btn-primary" onclick="actRequest('${reqId}', 'send_email')">Send via Brevo Now</button>` : `<button class="btn btn-primary" onclick="actRequest('${reqId}', 'generate_license', true)">Generate &amp; Email Now</button>`}
+       <button class="btn btn-outline" onclick="closeModal()">Close</button>`,
+      { wide: true }
     );
+    qs("email-preview-iframe").srcdoc = p.html_content || "";
+  } catch (err) {
+    showToast(`Preview failed: ${err.message}`);
   }
-  loadRedeemRequests();
+};
+
+window.actRequest = async (reqId, action, sendEmail = false) => {
+  try {
+    const d = await apiFetch(`/api/admin/redeem-requests/${reqId}/action`, {
+      method: "POST",
+      body: JSON.stringify({ action, send_email: sendEmail }),
+    });
+    if (d.email_status === "sent" && (action === "generate_license" || action === "send_email")) {
+      showToast(`License emailed via Brevo to ${d.email}!`);
+    } else if (d.email_status === "failed" && action === "generate_license" && sendEmail) {
+      showToast("License generated, but Brevo email failed.");
+    } else {
+      showToast(`Request updated: ${d.status}`);
+    }
+
+    if (d.generated_license_code || d.email_html_preview) {
+      let bannerHtml = "";
+      if (d.email_status === "sent") {
+        bannerHtml = `<div class="alert alert-success">Styled HTML email delivered via Brevo to <strong>${escapeHtml(d.email)}</strong> (Message ID: <code>${escapeHtml(d.email_message_id || "sent")}</code>).</div>`;
+      } else if (d.email_status === "failed") {
+        bannerHtml = `<div class="alert alert-danger">License generated safely, but Brevo email failed: <strong>${escapeHtml(d.email_error || "Unknown error")}</strong>. Configure Brevo in Notifications &amp; Settings and click <strong>Send Email</strong>.</div>`;
+      } else {
+        bannerHtml = `<p>Permanent license code for <strong>${escapeHtml(d.email)}</strong> (${escapeHtml(d.full_name)}, ${d.requested_quantity} credits):</p>`;
+      }
+
+      const previewSection = d.email_html_preview
+        ? `<div><div class="muted" style="margin-bottom:6px;"><strong>Email HTML Delivered:</strong> ${escapeHtml(d.email_subject || "")}</div><iframe id="email-preview-iframe" class="email-preview-frame" sandbox=""></iframe></div>`
+        : "";
+
+      openModal(
+        d.email_status === "sent" ? "License Generated & Emailed via Brevo" : "License Details & Brevo Delivery",
+        `<div class="stack">
+          ${bannerHtml}
+          ${d.generated_license_code ? `<div class="code-box">${escapeHtml(d.generated_license_code)}</div>` : ""}
+          ${previewSection}
+        </div>`,
+        `${d.generated_license_code ? `<button id="copy-gen-code-btn" class="btn btn-outline">Copy Code</button>` : ""}
+         ${d.email_status === "failed" ? `<button class="btn btn-primary" onclick="closeModal(); loadSection('notifications')">Configure Brevo</button>` : ""}
+         <button class="btn btn-primary" onclick="closeModal()">Done</button>`,
+        { wide: Boolean(d.email_html_preview) }
+      );
+      if (d.email_html_preview && qs("email-preview-iframe")) {
+        qs("email-preview-iframe").srcdoc = d.email_html_preview;
+      }
+      qs("copy-gen-code-btn")?.addEventListener("click", () => {
+        navigator.clipboard?.writeText(d.generated_license_code || "");
+        showToast("Code copied!");
+      });
+    }
+    loadRedeemRequests();
+  } catch (err) {
+    showToast(`Action failed: ${err.message}`);
+    loadRedeemRequests();
+  }
 };
 
 async function loadNotificationsAndSettings() {
-  const [settings, history] = await Promise.all([
+  const [settings, history, brevoStatus] = await Promise.all([
     apiFetch("/api/settings"),
     apiFetch("/api/admin/notifications/history"),
+    apiFetch("/api/admin/email/status"),
   ]);
   qs("set-notif-time").value = settings.daily_notification_time_ist?.value || "08:00";
   qs("set-notif-enabled").checked = settings.daily_notifications_enabled?.value !== "false";
   qs("set-require-approval").checked = settings.require_admin_approval_before_publish?.value === "true";
   qs("set-daily-quota").value = settings.daily_free_quota?.value || "5";
+
+  const badge = qs("brevo-status-badge");
+  badge.className = "badge";
+  if (brevoStatus.configured) {
+    badge.classList.add("badge-green");
+    badge.textContent = `Configured (${brevoStatus.source})`;
+  } else {
+    badge.classList.add("badge-amber");
+    badge.textContent = "Not Configured";
+  }
+  qs("brevo-api-key").value = "";
+  qs("brevo-api-key").placeholder = brevoStatus.api_key_masked
+    ? `Saved: ${brevoStatus.api_key_masked} (leave blank to keep)`
+    : "xkeysib-...";
+  qs("brevo-sender-email").value = brevoStatus.sender_email || "";
+  qs("brevo-sender-name").value = brevoStatus.sender_name || "QuoteDaily";
 
   qs("notif-history-tbody").innerHTML = history
     .map(
@@ -700,6 +846,54 @@ document.addEventListener("DOMContentLoaded", () => {
       }),
     });
     showToast("Settings saved.");
+  });
+
+  qs("brevo-settings-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const payload = {
+        brevo_sender_email: qs("brevo-sender-email").value.trim(),
+        brevo_sender_name: qs("brevo-sender-name").value.trim() || "QuoteDaily",
+      };
+      const rawKey = qs("brevo-api-key").value.trim();
+      if (rawKey) {
+        payload.brevo_api_key = rawKey;
+      }
+      await apiFetch("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      showToast("Brevo configuration saved.");
+      loadNotificationsAndSettings();
+    } catch (err) {
+      showToast(`Failed to save Brevo settings: ${err.message}`);
+    }
+  });
+
+  qs("brevo-test-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch("/api/admin/email/test", {
+        method: "POST",
+        body: JSON.stringify({
+          recipient_email: qs("brevo-test-email").value.trim(),
+          recipient_name: "QuoteDaily Admin",
+        }),
+      });
+      showToast(`Test email sent via Brevo to ${res.recipient_email}`);
+      openModal(
+        "Brevo Test Email Delivered",
+        `<div class="stack">
+          <div class="alert alert-success">Sent <strong>${escapeHtml(res.subject)}</strong> to <strong>${escapeHtml(res.recipient_email)}</strong> (Message ID: <code>${escapeHtml(res.message_id)}</code>).</div>
+          <iframe id="email-preview-iframe" class="email-preview-frame" sandbox=""></iframe>
+        </div>`,
+        `<button class="btn btn-primary" onclick="closeModal()">Close</button>`,
+        { wide: true }
+      );
+      qs("email-preview-iframe").srcdoc = res.html_preview || "";
+    } catch (err) {
+      showToast(`Test email failed: ${err.message}`);
+    }
   });
 
   qs("send-notif-form").addEventListener("submit", async (e) => {

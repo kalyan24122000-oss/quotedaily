@@ -97,8 +97,8 @@
                 <p>1 separate Gemini call per credit consumed. Credits never expire and never deduct on failure.</p>
               </div>
               <div class="info-tile">
-                <strong>Manual Email Fulfillment</strong>
-                <p>Approve redeem requests, generate linked license codes, and copy for Gmail delivery.</p>
+                <strong>Brevo Automated Email Fulfillment</strong>
+                <p>Approve redeem requests, generate linked license codes, and send styled HTML license emails directly via the Brevo API.</p>
               </div>
             </div>
           </div>
@@ -262,6 +262,7 @@
 
         <!-- SECTION: REDEEM REQUESTS -->
         <section id="section-redeem-requests" class="section">
+          <div id="brevo-requests-banner" class="brevo-banner hidden"></div>
           <div class="card">
             <div class="toolbar toolbar-wrap">
               <div class="btn-row">
@@ -286,6 +287,7 @@
                     <th>Date</th>
                     <th>Status</th>
                     <th>Linked License</th>
+                    <th>Email Delivery</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -335,6 +337,41 @@
                 <label class="field"><span>Title</span><input id="notif-title" required placeholder="Today's 5 Fresh Quotes Are Ready" /></label>
                 <label class="field"><span>Message Body</span><textarea id="notif-body" rows="3" required placeholder="Open QuoteDaily to read today's shared collection."></textarea></label>
                 <button type="submit" class="btn btn-primary btn-sm">Publish to Android Sync</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Brevo Transactional Email (API v3)</h3>
+              <span id="brevo-status-badge" class="badge badge-amber">Checking...</span>
+            </div>
+            <div class="two-col" style="margin-bottom:0;">
+              <form id="brevo-settings-form" class="stack">
+                <label class="field">
+                  <span>Brevo API Key</span>
+                  <input id="brevo-api-key" type="password" autocomplete="off" placeholder="xkeysib-... (leave blank to keep existing)" />
+                </label>
+                <div class="form-row">
+                  <label class="field">
+                    <span>Verified Sender Email</span>
+                    <input id="brevo-sender-email" type="email" placeholder="credits@yourdomain.com" />
+                  </label>
+                  <label class="field">
+                    <span>Sender Display Name</span>
+                    <input id="brevo-sender-name" placeholder="QuoteDaily" value="QuoteDaily" />
+                  </label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Save Brevo Configuration</button>
+              </form>
+
+              <form id="brevo-test-form" class="stack">
+                <p class="muted">Send a live test email with the styled HTML license template to verify your Brevo API key and verified sender.</p>
+                <label class="field">
+                  <span>Test Recipient Email</span>
+                  <input id="brevo-test-email" type="email" required placeholder="you@example.com" />
+                </label>
+                <button type="submit" class="btn btn-outline btn-sm">Send Test HTML Email</button>
               </form>
             </div>
           </div>

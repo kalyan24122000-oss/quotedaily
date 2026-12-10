@@ -32,6 +32,8 @@ DEFAULT_SETTINGS = [
     ("daily_notifications_enabled", "true", "Master toggle for scheduled daily digest notifications"),
     ("require_admin_approval_before_publish", "false", "If true, daily Gemini batches wait for admin approval before becoming visible"),
     ("daily_free_quota", "5", "Daily free quotation accesses per user per IST calendar day"),
+    ("brevo_sender_email", "", "Verified Brevo sender email for license delivery"),
+    ("brevo_sender_name", "QuoteDaily", "Display name for Brevo transactional emails"),
 ]
 
 

@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     daily_free_quota: int = 5
     daily_quotes_count: int = 5
 
+    # Brevo Transactional Email API (Backend ONLY)
+    brevo_api_key: str = ""
+    brevo_sender_email: str = ""
+    brevo_sender_name: str = "QuoteDaily"
+    brevo_api_url: str = "https://api.brevo.com/v3/smtp/email"
+    brevo_timeout_seconds: int = 15
+
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.app_timezone)

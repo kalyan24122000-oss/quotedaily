@@ -261,6 +261,10 @@ class RedeemRequest(Base):
     generated_license_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("licenses.id", ondelete="SET NULL"), nullable=True
     )
+    email_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    email_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     reviewed_by_admin_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("admins.id", ondelete="SET NULL"), nullable=True
     )
