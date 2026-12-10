@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuoteDaily — Admin Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Admin Login Overlay -->
+  <div id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="brand-row">
+        <div class="brand-badge">QD</div>
+        <div>
+          <h1>QuoteDaily Admin</h1>
+          <p class="muted">Centralized Quotation Platform Control Center</p>
+        </div>
+      </div>
+
+      <form id="admin-login-form" class="stack">
+        <label class="field">
+          <span>Backend API URL</span>
+          <input id="login-api-base" type="url" placeholder="https://your-service.onrender.com" required />
+        </label>
+        <label class="field">
+          <span>Administrator Email</span>
+          <input id="login-email" type="email" value="admin@quotedaily.app" required />
+        </label>
+        <label class="field">
+          <span>Administrator Password</span>
+          <input id="login-password" type="password" placeholder="Enter admin password" required />
+        </label>
+        <div id="login-error" class="alert alert-danger hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Sign In to Admin Panel</button>
+      </form>
+      <p class="login-note">Separate admin authentication enforced via JWT. Gemini keys remain strictly on the backend.</p>
+    </div>
+  </div>
+
+  <!-- Main SaaS Dashboard Shell -->
+  <div id="dashboard-shell" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-badge">QD</div>
+        <div>
+          <div class="brand-name">QuoteDaily</div>
+          <div class="brand-sub">Admin Console</div>
+        </div>
+        <button id="close-sidebar-btn" class="icon-btn mobile-only" aria-label="Close navigation">&times;</button>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-section="overview">Overview</button>
+        <button class="nav-item" data-section="users">Users</button>
+        <button class="nav-item" data-section="daily-quotes">Daily Quotes</button>
+        <button class="nav-item" data-section="redeemed-quotes">Redeemed Quotes</button>
+        <button class="nav-item" data-section="licenses">Licenses &amp; Plans</button>
+        <button class="nav-item" data-section="redeem-requests">Redeem Requests</button>
+        <button class="nav-item" data-section="notifications">Notifications &amp; Settings</button>
+        <button class="nav-item" data-section="audit-logs">Audit Logs</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="admin-identity" class="admin-pill">admin@quotedaily.app</div>
+        <button id="logout-btn" class="btn btn-outline btn-full">Sign Out</button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="open-sidebar-btn" class="icon-btn mobile-only" aria-label="Open navigation">&#9776;</button>
+          <h2 id="page-title">Dashboard Overview</h2>
+        </div>
+        <div class="topbar-right">
+          <span id="ist-clock" class="badge badge-blue">Asia/Kolkata</span>
+          <button id="refresh-btn" class="btn btn-outline btn-sm">Refresh</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- SECTION: OVERVIEW -->
+        <section id="section-overview" class="section active">
+          <div id="overview-cards" class="kpi-grid"></div>
+          <div class="card">
+            <div class="card-header">
+              <h3>Platform Rules &amp; Operational Health</h3>
+            </div>
+            <div class="info-grid">
+              <div class="info-tile">
+                <strong>Daily Free Generation</strong>
+                <p>1 Gemini batch call per IST day producing 5 shared quotations for all users.</p>
+              </div>
+              <div class="info-tile">
+                <strong>Redeemed Generation</strong>
+                <p>1 separate Gemini call per credit consumed. Credits never expire and never deduct on failure.</p>
+              </div>
+              <div class="info-tile">
+                <strong>Manual Email Fulfillment</strong>
+                <p>Approve redeem requests, generate linked license codes, and copy for Gmail delivery.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION: USERS -->
+        <section id="section-users" class="section">
+          <div class="card">
+            <div class="toolbar">
+              <input id="users-search" type="search" placeholder="Search users by email or name..." />
+              <button id="users-search-btn" class="btn btn-primary btn-sm">Search</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Status</th>
+                    <th>Daily Quota (IST)</th>
+                    <th>Redeemed Balance</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="users-tbody"></tbody>
+              </table>
+            </div>
+            <div id="users-pagination" class="pagination"></div>
+          </div>
+        </section>
+
+        <!-- SECTION: DAILY QUOTES -->
+        <section id="section-daily-quotes" class="section">
+          <div class="card">
+            <div class="toolbar toolbar-wrap">
+              <div>
+                <h3>Daily Batch Management (Asia/Kolkata)</h3>
+                <p class="muted">Review, edit, approve/reject, add manual quotes, or explicitly regenerate today's batch.</p>
+              </div>
+              <div class="btn-row">
+                <button id="open-manual-quote-btn" class="btn btn-outline btn-sm">+ Manual Quote</button>
+                <button id="regenerate-today-btn" class="btn btn-danger btn-sm">Regenerate Today's Batch</button>
+              </div>
+            </div>
+            <div id="daily-batches-container" class="stack"></div>
+            <div id="daily-batches-pagination" class="pagination"></div>
+          </div>
+        </section>
+
+        <!-- SECTION: REDEEMED QUOTES -->
+        <section id="section-redeemed-quotes" class="section">
+          <div class="card">
+            <div class="toolbar">
+              <input id="redeemed-email-search" type="search" placeholder="Filter redeemed quotations by user email..." />
+              <button id="redeemed-search-btn" class="btn btn-primary btn-sm">Filter</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User Email</th>
+                    <th>Quotation</th>
+                    <th>Author &amp; Category</th>
+                    <th>Credit Tx</th>
+                    <th>Generated At</th>
+                  </tr>
+                </thead>
+                <tbody id="redeemed-tbody"></tbody>
+              </table>
+            </div>
+            <div id="redeemed-pagination" class="pagination"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Gemini Generation Logs &amp; Failures</h3>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Model</th>
+                    <th>Status</th>
+                    <th>Attempt</th>
+                    <th>Latency</th>
+                    <th>Error</th>
+                    <th>Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody id="gen-logs-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION: LICENSES & PLANS -->
+        <section id="section-licenses" class="section">
+          <div class="two-col">
+            <div class="card">
+              <div class="card-header"><h3>Create License Plan</h3></div>
+              <form id="create-plan-form" class="stack">
+                <label class="field"><span>Plan Name</span><input id="plan-name" required placeholder="e.g. Summer 250 Pack" /></label>
+                <label class="field"><span>Permanent Credits</span><input id="plan-credits" type="number" min="1" required placeholder="250" /></label>
+                <label class="field"><span>Description</span><input id="plan-desc" placeholder="Never expires" /></label>
+                <button type="submit" class="btn btn-primary btn-sm">Create Plan</button>
+              </form>
+              <div id="plans-list" class="chip-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header"><h3>Generate License Codes (Individual or Bulk)</h3></div>
+              <form id="generate-licenses-form" class="stack">
+                <div class="form-row">
+                  <label class="field"><span>Credits per Code</span><input id="gen-credits" type="number" min="1" value="250" required /></label>
+                  <label class="field"><span>Quantity of Codes</span><input id="gen-count" type="number" min="1" max="500" value="1" required /></label>
+                </div>
+                <div class="form-row">
+                  <label class="field"><span>Prefix</span><input id="gen-prefix" maxlength="4" value="QD" required /></label>
+                  <label class="field"><span>Notes</span><input id="gen-notes" placeholder="Optional campaign or customer note" /></label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Generate Permanent License(s)</button>
+              </form>
+              <div id="newly-generated-box" class="alert alert-success hidden"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="toolbar toolbar-wrap">
+              <div class="btn-row">
+                <select id="license-status-filter">
+                  <option value="">All Statuses</option>
+                  <option value="active">Unused (Active)</option>
+                  <option value="redeemed">Redeemed</option>
+                  <option value="revoked">Revoked</option>
+                </select>
+                <input id="license-search" type="search" placeholder="Search masked code or notes..." />
+                <button id="license-filter-btn" class="btn btn-primary btn-sm">Apply</button>
+              </div>
+              <button id="export-licenses-csv-btn" class="btn btn-outline btn-sm">Export CSV</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Masked Code</th>
+                    <th>Active Plaintext</th>
+                    <th>Credits</th>
+                    <th>Status</th>
+                    <th>Redeemed By</th>
+                    <th>Expiration</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="licenses-tbody"></tbody>
+              </table>
+            </div>
+            <div id="licenses-pagination" class="pagination"></div>
+          </div>
+        </section>
+
+        <!-- SECTION: REDEEM REQUESTS -->
+        <section id="section-redeem-requests" class="section">
+          <div class="card">
+            <div class="toolbar toolbar-wrap">
+              <div class="btn-row">
+                <select id="req-status-filter">
+                  <option value="">All Statuses</option>
+                  <option value="pending">Pending</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="fulfilled">Fulfilled</option>
+                </select>
+                <input id="req-search" type="search" placeholder="Search by email or name..." />
+                <button id="req-filter-btn" class="btn btn-primary btn-sm">Filter</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Request ID</th>
+                    <th>User</th>
+                    <th>Qty</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th>Linked License</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="requests-tbody"></tbody>
+              </table>
+            </div>
+            <div id="requests-pagination" class="pagination"></div>
+          </div>
+        </section>
+
+        <!-- SECTION: NOTIFICATIONS & SETTINGS -->
+        <section id="section-notifications" class="section">
+          <div class="two-col">
+            <div class="card">
+              <div class="card-header"><h3>Application &amp; Notification Settings (IST)</h3></div>
+              <form id="settings-form" class="stack">
+                <label class="field">
+                  <span>Daily Notification Time (HH:MM IST)</span>
+                  <input id="set-notif-time" type="time" value="08:00" required />
+                </label>
+                <label class="checkbox-row">
+                  <input id="set-notif-enabled" type="checkbox" checked />
+                  <span>Enable scheduled daily push notifications</span>
+                </label>
+                <label class="checkbox-row">
+                  <input id="set-require-approval" type="checkbox" />
+                  <span>Require admin approval before daily Gemini batch goes live</span>
+                </label>
+                <label class="field">
+                  <span>Daily Free Quota per User</span>
+                  <input id="set-daily-quota" type="number" min="1" max="50" value="5" required />
+                </label>
+                <button type="submit" class="btn btn-primary btn-sm">Save Settings</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header"><h3>Send Push Notification / Announcement</h3></div>
+              <form id="send-notif-form" class="stack">
+                <label class="field">
+                  <span>Notification Type</span>
+                  <select id="notif-type">
+                    <option value="announcement">Admin Announcement</option>
+                    <option value="daily_digest">Daily Quotation Digest (No Gemini Call)</option>
+                  </select>
+                </label>
+                <label class="field"><span>Title</span><input id="notif-title" required placeholder="Today's 5 Fresh Quotes Are Ready" /></label>
+                <label class="field"><span>Message Body</span><textarea id="notif-body" rows="3" required placeholder="Open QuoteDaily to read today's shared collection."></textarea></label>
+                <button type="submit" class="btn btn-primary btn-sm">Send via FCM</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><h3>Notification Delivery History</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Title</th>
+                    <th>Body</th>
+                    <th>Status</th>
+                    <th>Delivered</th>
+                    <th>Sent At</th>
+                  </tr>
+                </thead>
+                <tbody id="notif-history-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION: AUDIT LOGS -->
+        <section id="section-audit-logs" class="section">
+          <div class="card">
+            <div class="card-header"><h3>Administrator Audit Trail</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Admin</th>
+                    <th>Action</th>
+                    <th>Target</th>
+                    <th>Details</th>
+                    <th>Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody"></tbody>
+              </table>
+            </div>
+            <div id="audit-pagination" class="pagination"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Reusable Modal -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">Modal</h3>
+        <button id="modal-close-btn" class="icon-btn">&times;</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
