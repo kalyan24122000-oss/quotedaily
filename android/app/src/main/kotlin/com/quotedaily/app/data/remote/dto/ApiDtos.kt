@@ -39,11 +39,6 @@ data class UpdateProfileRequestDto(
 )
 
 @Serializable
-data class FcmTokenRequestDto(
-  @SerialName("fcm_token") val fcmToken: String,
-)
-
-@Serializable
 data class QuotationDto(
   val id: String,
   @SerialName("source_type") val sourceType: String,

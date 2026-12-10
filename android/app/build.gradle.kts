@@ -4,10 +4,6 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
-if (file("google-services.json").exists()) {
-  apply(plugin = "com.google.gms.google-services")
-}
-
 android {
   namespace = "com.quotedaily.app"
   compileSdk = 36
@@ -74,6 +70,7 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
 
   implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.serialization.json)
 
@@ -83,7 +80,6 @@ dependencies {
   implementation(libs.okhttp.logging)
 
   implementation(libs.coil.compose)
-  implementation(libs.firebase.messaging)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

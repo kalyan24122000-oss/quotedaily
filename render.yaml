@@ -24,8 +24,6 @@ services:
         sync: false
       - key: ADMIN_PASSWORD_HASH
         sync: false
-      - key: FIREBASE_CREDENTIALS
-        sync: false
       - key: CORS_ORIGINS
         value: "*"
       - key: DATABASE_URL

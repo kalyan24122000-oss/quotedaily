@@ -46,9 +46,6 @@ class Settings(BaseSettings):
     admin_password_hash: str = ""
     admin_default_name: str = "QuoteDaily Admin"
 
-    # Firebase Cloud Messaging
-    firebase_credentials: str = ""
-
     # CORS
     cors_origins: str = "*"
 

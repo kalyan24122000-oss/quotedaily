@@ -81,7 +81,7 @@ fun ProfileScreen(
     item {
       Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Notification Preferences (FCM)", style = MaterialTheme.typography.titleMedium)
+          Text("Notifications & Daily Reminders (WorkManager)", style = MaterialTheme.typography.titleMedium)
 
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             OutlinedButton(

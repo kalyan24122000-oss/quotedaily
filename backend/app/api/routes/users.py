@@ -11,7 +11,6 @@ from app.db.models import CreditTransaction, License, LicenseRedemption, User
 from app.db.session import get_db
 from app.schemas.schemas import (
     CreditTransactionOut,
-    FcmTokenRequest,
     LicenseRedemptionHistoryOut,
     UpdateProfileRequest,
     UserSummary,
@@ -36,17 +35,6 @@ def update_profile(
     db.commit()
     db.refresh(user)
     return build_user_summary(db, user)
-
-
-@router.post("/me/fcm-token")
-def register_fcm_token(
-    body: FcmTokenRequest,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    user.fcm_token = body.fcm_token.strip()
-    db.commit()
-    return {"status": "ok", "message": "FCM token registered."}
 
 
 @router.get("/me/credit-transactions", response_model=list[CreditTransactionOut])

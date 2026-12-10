@@ -23,13 +23,11 @@ def upgrade() -> None:
         sa.Column("full_name", sa.String(length=120), nullable=False, server_default=""),
         sa.Column("is_blocked", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("blocked_reason", sa.Text(), nullable=True),
-        sa.Column("fcm_token", sa.String(length=512), nullable=True),
         sa.Column("last_active_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index("ix_users_email", "users", ["email"], unique=True)
-    op.create_index("ix_users_fcm_token", "users", ["fcm_token"], unique=False)
 
     op.create_table(
         "admins",

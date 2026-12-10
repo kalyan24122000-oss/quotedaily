@@ -1,11 +1,13 @@
 package com.quotedaily.app.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.quotedaily.app.BuildConfig
 import com.quotedaily.app.data.remote.dto.*
 import com.quotedaily.app.data.repository.QuoteDailyRepository
+import com.quotedaily.app.notifications.NotificationScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +32,10 @@ data class QuoteDailyUiState(
   val errorMessage: String? = null,
 )
 
-class QuoteDailyViewModel(private val repo: QuoteDailyRepository) : ViewModel() {
+class QuoteDailyViewModel(
+  private val appContext: Context,
+  private val repo: QuoteDailyRepository,
+) : ViewModel() {
   private val _uiState = MutableStateFlow(QuoteDailyUiState())
   val uiState: StateFlow<QuoteDailyUiState> = _uiState.asStateFlow()
 
@@ -80,6 +85,7 @@ class QuoteDailyViewModel(private val repo: QuoteDailyRepository) : ViewModel() 
 
   fun logout() {
     viewModelScope.launch {
+      NotificationScheduler.cancelAll(appContext)
       repo.logout()
       _uiState.value = QuoteDailyUiState(serverUrl = _uiState.value.serverUrl)
     }
@@ -96,6 +102,17 @@ class QuoteDailyViewModel(private val repo: QuoteDailyRepository) : ViewModel() 
       val licenses = repo.getLicenseHistory()
       val prefs = repo.getNotificationPreferences()
       val notifHistory = repo.getNotificationHistory()
+
+      prefs.getOrNull()?.let { p ->
+        repo.cacheNotificationSettings(p.dailyEnabled, p.announcementsEnabled, p.preferredTimeIst)
+        NotificationScheduler.scheduleDailyReminder(appContext, p.preferredTimeIst, p.dailyEnabled)
+        NotificationScheduler.scheduleAnnouncementSync(appContext, p.announcementsEnabled || p.dailyEnabled)
+      }
+      notifHistory.getOrNull()?.firstOrNull()?.let { newest ->
+        if (repo.currentSession().lastSeenNotificationId.isBlank()) {
+          repo.saveLastSeenNotificationId(newest.id)
+        }
+      }
 
       _uiState.update { state ->
         state.copy(
@@ -250,7 +267,10 @@ class QuoteDailyViewModel(private val repo: QuoteDailyRepository) : ViewModel() 
     viewModelScope.launch {
       repo.updateNotificationPreferences(dailyEnabled, announcementsEnabled, preferredTimeIst).fold(
         onSuccess = { prefs ->
-          _uiState.update { it.copy(notificationPreferences = prefs, statusMessage = "Notification preferences saved.") }
+          repo.cacheNotificationSettings(prefs.dailyEnabled, prefs.announcementsEnabled, prefs.preferredTimeIst)
+          NotificationScheduler.scheduleDailyReminder(appContext, prefs.preferredTimeIst, prefs.dailyEnabled)
+          NotificationScheduler.scheduleAnnouncementSync(appContext, prefs.announcementsEnabled || prefs.dailyEnabled)
+          _uiState.update { it.copy(notificationPreferences = prefs, statusMessage = "Notification preferences saved & scheduled.") }
         },
         onFailure = { err ->
           _uiState.update { it.copy(errorMessage = err.message) }
@@ -260,11 +280,14 @@ class QuoteDailyViewModel(private val repo: QuoteDailyRepository) : ViewModel() 
   }
 }
 
-class QuoteDailyViewModelFactory(private val repo: QuoteDailyRepository) : ViewModelProvider.Factory {
+class QuoteDailyViewModelFactory(
+  private val appContext: Context,
+  private val repo: QuoteDailyRepository,
+) : ViewModelProvider.Factory {
   @Suppress("UNCHECKED_CAST")
   override fun <T : ViewModel> create(modelClass: Class<T>): T {
     if (modelClass.isAssignableFrom(QuoteDailyViewModel::class.java)) {
-      return QuoteDailyViewModel(repo) as T
+      return QuoteDailyViewModel(appContext.applicationContext, repo) as T
     }
     throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
   }

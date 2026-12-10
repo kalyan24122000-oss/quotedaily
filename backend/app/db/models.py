@@ -38,7 +38,6 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     is_blocked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     blocked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    fcm_token: Mapped[str | None] = mapped_column(String(512), nullable=True, index=True)
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(

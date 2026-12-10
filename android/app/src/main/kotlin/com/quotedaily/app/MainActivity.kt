@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     val app = application as QuoteDailyApp
-    val factory = QuoteDailyViewModelFactory(app.repository)
+    val factory = QuoteDailyViewModelFactory(applicationContext, app.repository)
 
     setContent {
       QuoteDailyTheme {

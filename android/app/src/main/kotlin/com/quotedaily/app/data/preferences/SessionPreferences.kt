@@ -2,6 +2,7 @@ package com.quotedaily.app.data.preferences
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -17,7 +18,10 @@ data class SessionData(
   val email: String = "",
   val fullName: String = "",
   val apiBaseUrl: String = BuildConfig.DEFAULT_API_BASE_URL,
-  val fcmToken: String = "",
+  val dailyReminderEnabled: Boolean = true,
+  val announcementsEnabled: Boolean = true,
+  val preferredTimeIst: String = "08:00",
+  val lastSeenNotificationId: String = "",
 )
 
 class SessionPreferences(private val context: Context) {
@@ -26,7 +30,10 @@ class SessionPreferences(private val context: Context) {
     val EMAIL = stringPreferencesKey("user_email")
     val FULL_NAME = stringPreferencesKey("user_full_name")
     val API_BASE_URL = stringPreferencesKey("api_base_url")
-    val FCM_TOKEN = stringPreferencesKey("fcm_token")
+    val DAILY_ENABLED = booleanPreferencesKey("daily_reminder_enabled")
+    val ANNOUNCEMENTS_ENABLED = booleanPreferencesKey("announcements_enabled")
+    val PREFERRED_TIME_IST = stringPreferencesKey("preferred_time_ist")
+    val LAST_SEEN_NOTIF_ID = stringPreferencesKey("last_seen_notification_id")
   }
 
   val sessionFlow: Flow<SessionData> = context.dataStore.data.map { prefs: Preferences ->
@@ -35,7 +42,10 @@ class SessionPreferences(private val context: Context) {
       email = prefs[Keys.EMAIL].orEmpty(),
       fullName = prefs[Keys.FULL_NAME].orEmpty(),
       apiBaseUrl = prefs[Keys.API_BASE_URL].orEmpty().ifBlank { BuildConfig.DEFAULT_API_BASE_URL },
-      fcmToken = prefs[Keys.FCM_TOKEN].orEmpty(),
+      dailyReminderEnabled = prefs[Keys.DAILY_ENABLED] ?: true,
+      announcementsEnabled = prefs[Keys.ANNOUNCEMENTS_ENABLED] ?: true,
+      preferredTimeIst = prefs[Keys.PREFERRED_TIME_IST].orEmpty().ifBlank { "08:00" },
+      lastSeenNotificationId = prefs[Keys.LAST_SEEN_NOTIF_ID].orEmpty(),
     )
   }
 
@@ -56,9 +66,17 @@ class SessionPreferences(private val context: Context) {
     }
   }
 
-  suspend fun saveFcmToken(token: String) {
+  suspend fun saveNotificationSettings(dailyEnabled: Boolean, announcementsEnabled: Boolean, preferredTimeIst: String) {
     context.dataStore.edit { prefs ->
-      prefs[Keys.FCM_TOKEN] = token
+      prefs[Keys.DAILY_ENABLED] = dailyEnabled
+      prefs[Keys.ANNOUNCEMENTS_ENABLED] = announcementsEnabled
+      prefs[Keys.PREFERRED_TIME_IST] = preferredTimeIst
+    }
+  }
+
+  suspend fun saveLastSeenNotificationId(id: String) {
+    context.dataStore.edit { prefs ->
+      prefs[Keys.LAST_SEEN_NOTIF_ID] = id
     }
   }
 
@@ -67,6 +85,7 @@ class SessionPreferences(private val context: Context) {
       prefs.remove(Keys.TOKEN)
       prefs.remove(Keys.EMAIL)
       prefs.remove(Keys.FULL_NAME)
+      prefs.remove(Keys.LAST_SEEN_NOTIF_ID)
     }
   }
 }

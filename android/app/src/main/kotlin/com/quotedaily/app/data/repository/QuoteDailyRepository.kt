@@ -42,20 +42,18 @@ class QuoteDailyRepository(
     val api = clientFactory.getApi(serverUrl)
     val res = api.login(EmailLoginRequestDto(email = email.trim(), fullName = fullName.trim()))
     prefs.saveAuth(res.accessToken, res.user.email, res.user.fullName)
-    val fcm = prefs.currentSession().fcmToken
-    if (fcm.isNotBlank()) {
-      runCatching { api.registerFcmToken(FcmTokenRequestDto(fcm)) }
-    }
     res
   }
 
-  suspend fun syncFcmToken(token: String) {
-    prefs.saveFcmToken(token)
-    val session = prefs.currentSession()
-    if (session.token.isNotBlank()) {
-      runCatching { clientFactory.getApi().registerFcmToken(FcmTokenRequestDto(token)) }
-    }
-  }
+  suspend fun currentSession(): SessionData = prefs.currentSession()
+
+  suspend fun saveLastSeenNotificationId(id: String) = prefs.saveLastSeenNotificationId(id)
+
+  suspend fun cacheNotificationSettings(
+    dailyEnabled: Boolean,
+    announcementsEnabled: Boolean,
+    preferredTimeIst: String,
+  ) = prefs.saveNotificationSettings(dailyEnabled, announcementsEnabled, preferredTimeIst)
 
   suspend fun logout() {
     prefs.clearAuth()

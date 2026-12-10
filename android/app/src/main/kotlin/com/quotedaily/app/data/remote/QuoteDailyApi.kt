@@ -13,9 +13,6 @@ interface QuoteDailyApi {
   @PATCH("api/users/me")
   suspend fun updateProfile(@Body body: UpdateProfileRequestDto): UserSummaryDto
 
-  @POST("api/users/me/fcm-token")
-  suspend fun registerFcmToken(@Body body: FcmTokenRequestDto): Map<String, String>
-
   @GET("api/users/me/license-history")
   suspend fun getLicenseHistory(): List<LicenseHistoryDto>
 

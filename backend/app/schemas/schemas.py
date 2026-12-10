@@ -54,10 +54,6 @@ class UpdateProfileRequest(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=120)
 
 
-class FcmTokenRequest(BaseModel):
-    fcm_token: str = Field(..., min_length=10, max_length=512)
-
-
 # --- Quotations ---
 class QuotationOut(BaseModel):
     id: str
